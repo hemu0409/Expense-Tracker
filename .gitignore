@@ -24,3 +24,14 @@ Thumbs.db
 # Temporary files
 *.tmp
 *~
+
+# Build and test output
+dist/
+test-results/
+playwright-report/
+.env*
+
+# Local tooling
+.claude/
+.firebase/
+*.tsbuildinfo
