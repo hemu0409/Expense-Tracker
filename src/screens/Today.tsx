@@ -14,6 +14,8 @@ import { Setup } from '../components/setup';
 import { RunwayChart, WeekBars } from '../components/charts';
 import { TxnList, TxnRow, TxnDetail } from '../components/activity';
 import { AIEntry, QuickEntry } from '../components/entry';
+import { debtReminders, duesBetween, isOpen, totals, whenText } from '../lib/debts';
+import { DebtAvatar, RepaySheet } from '../components/debt';
 import { CardFace, Icon, Money, SectionHead, Sheet, haptic, spring, stagger, useCalmMotion, useIsDesktop } from '../components/ui';
 
 const DECK_H = 200;
@@ -29,6 +31,9 @@ export default function Today() {
   const [how, setHow] = useState(false);
   const [openTxn, setOpenTxn] = useState<string | null>(null);
   const [payCard, setPayCard] = useState<string | null>(null);
+  const [repay, setRepay] = useState<string | null>(null);
+  const debtNudges = useMemo(() => debtReminders(s.debts, today), [s.debts, today]);
+  const debtTotals = useMemo(() => totals(s.debts), [s.debts]);
   const dues = useMemo(() => dueReminders(s.accounts, s.txns, today), [s.accounts, s.txns, today]);
   const activeTrip = s.trips.find((t) => t.status === 'active');
 
@@ -52,10 +57,12 @@ export default function Today() {
   const monthSpend = spendingIn(s.txns, m0, m1);
 
   const upcoming = useMemo(() => {
-    const out = al.commitmentList.map((c) => ({ date: c.date, name: c.name, amount: c.amount, card: false }));
+    const out: { date: string; name: string; amount: number; card: boolean; debtId?: string }[] = al.commitmentList.map((c) => ({ date: c.date, name: c.name, amount: c.amount, card: false }));
     for (const p of fc.points) for (const e of p.events) if (e.name.endsWith(' bill')) out.push({ date: p.date, name: e.name, amount: -e.amount, card: true });
+    // Borrowed money to pay back before payday (and anything already overdue).
+    for (const d of duesBetween(s.debts.filter((x) => x.direction === 'borrowed'), '0000-01-01', addDays(al.payday, -1))) out.push({ date: d.date < today ? today : d.date, name: d.label, amount: d.amount, card: false, debtId: d.debt.id });
     return out.sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6);
-  }, [al, fc]);
+  }, [al, fc, s.debts, today]);
   const expected = s.txns.filter((t) => t.status === 'expected').sort((a, b) => a.date.localeCompare(b.date));
   const recent = s.txns.filter((t) => t.date >= addDays(today, -2) && t.status === 'confirmed');
   const used = al.perDay > 0 ? Math.min(1, al.spentToday / al.perDay) : 0;
@@ -96,8 +103,18 @@ export default function Today() {
     </motion.section>
   );
 
-  const reminders = dues.length > 0 && (
+  const reminders = (dues.length > 0 || debtNudges.length > 0) && (
     <motion.div {...stagger(4)} className="flex flex-col gap-2">
+      {debtNudges.map((r) => (
+        <div key={`debt-${r.debt.id}`} className="card flex items-center gap-3 p-3 pl-4" style={{ outlineColor: `color-mix(in srgb, var(${r.days < 0 ? '--error' : '--warning'}) 45%, transparent)` }}>
+          <Icon name={r.days < 0 ? 'CircleAlert' : r.debt.direction === 'lent' ? 'HandCoins' : 'BellRing'} size={18} className={r.days < 0 ? 'text-error' : 'text-[var(--warning)]'} />
+          <button className="min-w-0 flex-1 text-left" onClick={() => { haptic(); s.openDebt(r.debt.id); }}>
+            <div className="truncate text-[14.5px] font-semibold">{r.label} {whenText(r.date, today)}</div>
+            <div className="t-caption">{fmt(r.amount)} · {r.debt.direction === 'borrowed' ? 'borrowed money, not counted in Safe to spend' : 'money you lent'}</div>
+          </button>
+          <button className="btn btn-primary btn-sm" onClick={() => { haptic(); setRepay(r.debt.id); }}>{r.debt.direction === 'borrowed' ? 'Pay' : 'Got it'}</button>
+        </div>
+      ))}
       {dues.map((d) => {
         const days = Math.round((Date.parse(d.due) - Date.parse(today)) / 864e5);
         return (
@@ -148,14 +165,27 @@ export default function Today() {
       <SectionHead title="Before payday" action="Bills" onAction={() => s.setTab('bills')} />
       <div className="no-scrollbar -mx-5 flex gap-3 overflow-x-auto px-5 pb-1 md:mx-0 md:grid md:grid-cols-3 md:px-0">
         {upcoming.map((u, i) => (
-          <div key={i} className="card w-[150px] shrink-0 p-3.5 md:w-auto">
-            <div className="t-caption">{nice(u.date, today)}</div>
+          <div key={i} className="card w-[150px] shrink-0 p-3.5 md:w-auto" role={u.debtId ? 'button' : undefined} onClick={u.debtId ? () => { haptic(); s.openDebt(u.debtId!); } : undefined}>
+            <div className="t-caption flex items-center gap-1">{nice(u.date, today)}{u.debtId && <Icon name="HandCoins" size={12} className="text-[var(--warning)]" />}</div>
             <div className="mt-0.5 truncate text-[14.5px] font-semibold">{u.name}</div>
             <div className="tnum mt-2 text-[20px] font-bold tracking-[-0.03em]">{fmt(u.amount)}</div>
           </div>
         ))}
       </div>
     </motion.section>
+  );
+
+  const borrowCard = (debtTotals.owe > 0 || debtTotals.owed > 0) && (
+    <motion.button {...stagger(8)} onClick={() => { haptic(); s.setTab('borrow'); }} className="card flex w-full items-center gap-3 p-3.5 text-left" aria-label="Open Borrow">
+      <span className="flex -space-x-2">
+        {s.debts.filter(isOpen).slice(0, 3).map((d) => <span key={d.id} className="rounded-full ring-2 ring-[var(--canvas)]"><DebtAvatar d={d} size={30} /></span>)}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14.5px] font-semibold">{debtTotals.owe ? `You owe ${fmt(debtTotals.owe)}` : `Owed to you ${fmt(debtTotals.owed)}`}</span>
+        <span className="t-caption block truncate">{debtTotals.owe && debtTotals.owed ? `${fmt(debtTotals.owed)} owed to you · ` : ''}not counted in Safe to spend</span>
+      </span>
+      <Icon name="ChevronRight" size={18} className="shrink-0 text-ink-3" />
+    </motion.button>
   );
 
   const weekCard = (
@@ -212,6 +242,10 @@ export default function Today() {
             <Icon name="TicketsPlane" size={19} />
             {activeTrip && <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-[var(--bg)] bg-[var(--g1)]" />}
           </button>
+          <button onClick={() => { haptic(); s.setTab('borrow'); }} className="glass-pill relative grid h-11 w-11 place-items-center rounded-full" aria-label={debtNudges.length ? `Borrow, ${debtNudges.length} due soon` : 'Borrow'}>
+            <Icon name="HandCoins" size={19} />
+            {debtNudges.length > 0 && <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-[var(--bg)] bg-[var(--warning)]" />}
+          </button>
           <button onClick={() => s.setTab('settings')} className="glass-pill grid h-11 w-11 place-items-center overflow-hidden rounded-full" aria-label="Settings">
             {s.user?.photo ? <img src={s.user.photo} alt="" className="h-full w-full object-cover" /> : <Icon name="Settings" size={19} />}
           </button>
@@ -237,16 +271,17 @@ export default function Today() {
       {wide ? (
         <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,440px)] gap-10">
           <div className="flex flex-col gap-7">{hero}{reminders}{actions}{shortcuts}{weekCard}{runway}</div>
-          <div className="flex flex-col gap-7 pt-10">{deck}{nextUp}{review}{lately}</div>
+          <div className="flex flex-col gap-7 pt-10">{deck}{nextUp}{borrowCard}{review}{lately}</div>
         </div>
       ) : (
-        <div className="flex flex-col gap-7">{hero}{reminders}{actions}{shortcuts}{deck}{nextUp}{weekCard}{runway}{review}{lately}</div>
+        <div className="flex flex-col gap-7">{hero}{reminders}{actions}{shortcuts}{deck}{nextUp}{borrowCard}{weekCard}{runway}{review}{lately}</div>
       )}
 
       <Sheet open={how} onClose={() => setHow(false)} title="How today's amount is worked out">
         <div className="tnum flex flex-col gap-2 text-[15px]">
           {[
             ['Bank, cash and wallets', al.spendable, 'Accounts set to count for the allowance'],
+            ...(al.borrowed ? [['Borrowed money, not yours', -al.borrowed, 'Set aside to pay back. Repaying it does not lower this amount.']] : []),
             ['Card spending set aside', -al.cardReserve, s.settings.cardReserve === 'all' ? 'Everything owed on cards' : 'Only billed statements'],
             [`Bills before payday (${al.commitmentList.length})`, -al.commitments, al.commitmentList.map((c) => c.name).join(', ') || 'None'],
             ['Safety buffer', -al.buffer, 'Change it in Settings'],
@@ -266,6 +301,7 @@ export default function Today() {
       <QuickEntry open={entry.open} preset={entry.preset} onClose={() => setEntry({ open: false })} />
       <AIEntry open={ai} onClose={() => setAi(false)} />
       <PayCard id={payCard} onClose={() => setPayCard(null)} />
+      <RepaySheet id={repay} onClose={() => setRepay(null)} />
       <TxnDetail t={openTxn ? s.txns.find((t) => t.id === openTxn) ?? null : null} onClose={() => setOpenTxn(null)} />
     </div>
   );

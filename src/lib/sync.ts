@@ -8,7 +8,7 @@ import { useStore, type State } from '../store';
 import { useSync } from './syncState';
 
 /* Cloud sync: every signed-in Google account keeps its data in Firestore under users/{uid}/items.
-   Each account, entry, rule, budget, shortcut, trip and the settings is one document, so phone and
+   Each account, entry, rule, budget, shortcut, trip, borrow/lend record and the settings is one document, so phone and
    desktop merge item by item instead of one device overwriting the other.
 
    Merging is three-way. For every item we remember the version both sides last agreed on ("known").
@@ -18,7 +18,7 @@ import { useSync } from './syncState';
    - First sync on a device: the cloud copy of an item wins; items only this device has are added.
    - Deleted on one side, untouched on the other → deleted on both (a tombstone document carries the delete). */
 
-type Kind = 'acct' | 'txn' | 'rule' | 'budget' | 'short' | 'merch' | 'trip' | 'settings';
+type Kind = 'acct' | 'txn' | 'rule' | 'budget' | 'short' | 'merch' | 'trip' | 'debt' | 'settings';
 interface Remote { kind: Kind; data?: unknown; deleted?: boolean; updatedAt: number }
 interface Meta { uid: string; known: Record<string, string> }
 
@@ -31,6 +31,7 @@ const LIST: [Kind, keyof State, (x: any) => string][] = [
   ['short', 'shortcuts', (x) => x.id],
   ['merch', 'merchantRules', (x) => x.pattern],
   ['trip', 'trips', (x) => x.id],
+  ['debt', 'debts', (x) => x.id],
 ];
 // Per-device settings never leave the device.
 const LOCAL_SETTINGS = ['aiUsedToday', 'geminiKey'] as const;
@@ -91,7 +92,7 @@ function start(user: User) {
   if (meta && meta.uid !== user.uid) {
     // A different account was signed in on this device before: its data must not leak into this one.
     applying = true;
-    useStore.setState({ accounts: [], txns: [], rules: [], budgets: [], shortcuts: [], merchantRules: [], trips: [], undo: null });
+    useStore.setState({ accounts: [], txns: [], rules: [], budgets: [], shortcuts: [], merchantRules: [], trips: [], debts: [], undo: null });
     applying = false;
     meta = null;
   }

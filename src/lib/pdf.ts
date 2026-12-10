@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { Account, Paise, Txn } from './types';
 import { categoryOf } from './types';
-import { balance, isLiability } from './ledger';
+import { balance, debtAdjust, isLiability } from './ledger';
 import { FUND, balances, byCategory, fundCollected, fundLeft, fundSpent, fundTarget, putIn, settleUp, shareOf, tripCategory, tripTotal, type Trip } from './trips';
 
 /* PDF reports. The built-in PDF fonts have no ₹ glyph, so amounts read "Rs 1,23,456". */
@@ -90,10 +90,13 @@ export async function exportLedgerPdf(o: { accounts: Account[]; txns: Txn[]; nam
   const bals = live.map((a) => ({ a, b: balance(a, o.txns) }));
   const assets = bals.filter((x) => !isLiability(x.a)).reduce((n, x) => n + x.b, 0);
   const debts = bals.filter((x) => isLiability(x.a)).reduce((n, x) => n + Math.max(0, -x.b), 0);
+  const adj = debtAdjust(live, o.txns);
   let y = section(doc, 42, 'Accounts');
   y = table(doc, y, ['Account', 'Type', 'Balance'], [
     ...bals.map(({ a, b }) => [a.name, a.kind === 'credit' ? 'Credit card' : a.kind[0].toUpperCase() + a.kind.slice(1), isLiability(a) ? `${rs(Math.max(0, -b))} owed` : rs(b)]),
-    ['Net worth', '', rs(assets - debts)],
+    ...(adj.borrowed ? [['Less borrowed money', 'Not yours', `-${rs(adj.borrowed)}`]] : []),
+    ...(adj.lent ? [['Plus money lent out', 'Still yours', rs(adj.lent)]] : []),
+    ['Net worth', '', rs(assets - debts - adj.borrowed + adj.lent)],
   ], [2]);
 
   const months = new Map<string, { inc: Paise; out: Paise }>();
@@ -103,6 +106,7 @@ export async function exportLedgerPdf(o: { accounts: Account[]; txns: Txn[]; nam
     if (t.kind === 'income') v.inc += t.amount;
     if (t.kind === 'expense') v.out += t.amount;
     if (t.kind === 'refund') v.out -= t.amount;
+    if (t.kind === 'debtOut' && t.debt?.dir === 'borrowed' && t.interest) v.out += t.interest; // only interest is spending
     months.set(m, v);
   }
   if (months.size) {
@@ -119,7 +123,7 @@ export async function exportLedgerPdf(o: { accounts: Account[]; txns: Txn[]; nam
     t.note ? `${t.merchant}\n${t.note}` : t.merchant,
     t.kind === 'transfer' ? 'Transfer' : categoryOf(t.category).label,
     t.kind === 'transfer' ? `${name(t.accountId)} to ${name(t.toAccountId)}` : name(t.accountId),
-    t.kind === 'income' || t.kind === 'refund' ? `+${rs(t.amount)}` : t.kind === 'transfer' ? rs(t.amount) : `-${rs(t.amount)}`,
+    t.kind === 'income' || t.kind === 'refund' || t.kind === 'debtIn' ? `+${rs(t.amount)}` : t.kind === 'transfer' ? rs(t.amount) : `-${rs(t.amount)}`,
   ]), [4]);
   if (!confirmed.length) { doc.setFontSize(10); doc.setTextColor(...MUTED); doc.text('No entries yet.', 14, y + 8); }
 

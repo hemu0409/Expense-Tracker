@@ -132,7 +132,7 @@ export default function Settings() {
             ))}
             <div className="flex flex-wrap gap-2 p-3">
               <input className="field !h-10 flex-1 basis-28" placeholder="Label" value={newShort.label} onChange={(e) => setNewShort({ ...newShort, label: e.target.value })} />
-              <select className="field !h-10 !w-auto" value={newShort.category} onChange={(e) => setNewShort({ ...newShort, category: e.target.value })}>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
+              <select className="field !h-10 !w-auto" value={newShort.category} onChange={(e) => setNewShort({ ...newShort, category: e.target.value })}>{CATEGORIES.filter((c) => c.id !== 'debt').map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
               <select className="field !h-10 !w-auto" value={newShort.accountId} onChange={(e) => setNewShort({ ...newShort, accountId: e.target.value })}>{s.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
               <button className="btn btn-primary btn-sm !h-10" disabled={!newShort.label} onClick={() => { s.setShortcuts([...s.shortcuts, { id: crypto.randomUUID(), ...newShort }]); setNewShort({ ...newShort, label: '' }); }}>Add</button>
             </div>

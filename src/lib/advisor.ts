@@ -1,6 +1,7 @@
 import type { Account, Paise, Rule, Settings, Txn } from './types';
 import { addDays, addMonths, monthDay, todayIST } from './dates';
-import { balance, isLiability, nextPayday, spendingIn, statement } from './ledger';
+import { balance, debtAdjust, isLiability, nextPayday, spendingIn, statement } from './ledger';
+import { debtReminders, interestOf, isOpen, outstanding, totals, whenText, type Debt } from './debts';
 import { fmt, fmtMonths } from './money';
 
 /* A rule-based advisor that reads only this ledger. It explains the habits that move a
@@ -59,7 +60,7 @@ export interface Health {
   advice: Advice[];
 }
 
-export function assess(accounts: Account[], txns: Txn[], rules: Rule[], settings: Settings, today = todayIST()): Health {
+export function assess(accounts: Account[], txns: Txn[], rules: Rule[], settings: Settings, today = todayIST(), debts: Debt[] = []): Health {
   const live = accounts.filter((a) => !a.archived);
   const cards = live.filter((a) => a.kind === 'credit');
   const advice: Advice[] = [];
@@ -112,7 +113,9 @@ export function assess(accounts: Account[], txns: Txn[], rules: Rule[], settings
   // ---- Cash cushion ----
   // Monthly spend is measured only over the days that have entries, so a new ledger is not
   // divided by zero (that showed millions of "months") or by 90 days it does not have yet.
-  const liquid = live.filter((a) => ['bank', 'cash', 'wallet'].includes(a.kind)).reduce((sum, a) => sum + Math.max(0, balance(a, txns)), 0);
+  // Your own cash only: borrowed money sitting in the bank is not a cushion.
+  const cashAccts = live.filter((a) => ['bank', 'cash', 'wallet'].includes(a.kind));
+  const liquid = Math.max(0, cashAccts.reduce((sum, a) => sum + Math.max(0, balance(a, txns)), 0) - debtAdjust(cashAccts, txns).borrowed);
   const firstEntry = txns.filter((t) => t.status === 'confirmed').reduce((m, t) => (t.date < m ? t.date : m), today);
   const days = Math.min(90, Math.round((Date.parse(today) - Date.parse(firstEntry)) / 864e5));
   const spent = days > 0 ? spendingIn(txns, addDays(today, -days), today) : 0;
@@ -133,6 +136,30 @@ export function assess(accounts: Account[], txns: Txn[], rules: Rule[], settings
   const emi = rules.filter((r) => !r.paused && (r.category === 'emi' || (r.toAccountId && loans.has(r.toAccountId)))).reduce((s, r) => s + r.amount, 0);
   const emiShare = income ? emi / income : 0;
   if (emi && income) advice.push({ id: 'emi', tone: emiShare > 0.4 ? 'act' : emiShare > 0.3 ? 'watch' : 'good', area: 'Debt', title: `EMIs take ${pct(emiShare)} of your salary`, detail: emiShare > 0.3 ? 'Lenders get cautious above 30–40%. Prepay the costliest loan first and avoid new EMIs (including no-cost EMI offers) for now.' : 'Comfortable. Keep EMIs under 30% of take-home pay before taking new loans.', impact: emiShare > 0.4 ? 8 : emiShare > 0.3 ? 4 : 0 });
+
+  // ---- Borrowing and lending ----
+  for (const r of debtReminders(debts, today)) {
+    const borrowed = r.debt.direction === 'borrowed';
+    if (borrowed) advice.push({
+      id: `debt-${r.debt.id}`, tone: r.days < 0 || r.days <= 2 ? 'act' : 'watch', area: 'Debt',
+      title: `${r.label}: ${rs(r.amount)} ${whenText(r.date, today)}`,
+      detail: r.debt.source === 'app'
+        ? `Apps like ${r.debt.who} report to credit bureaus. A missed EMI adds late fees and can show on your CIBIL report for years. Pay before the date, or set up auto-pay.`
+        : `Paying friends and family back on time keeps the trust. If you can't make it, tell ${r.debt.who} before the date and agree a new one.`,
+      action: { label: 'Open Borrow', kind: 'tab', tab: 'borrow' }, impact: r.days < 0 ? (r.debt.source === 'app' ? 12 : 4) : 0,
+    });
+    else advice.push({ id: `lent-${r.debt.id}`, tone: 'watch', area: 'Cash', title: `${r.debt.who} owes you ${rs(r.amount)} (${whenText(r.date, today)})`, detail: 'Send a friendly reminder from Borrow. Money you lend is not in your account, so it is left out of Safe to spend until it comes back.', action: { label: 'Open Borrow', kind: 'tab', tab: 'borrow' }, impact: 0 });
+  }
+  const appLoans = debts.filter((d) => isOpen(d) && d.direction === 'borrowed' && d.source === 'app');
+  const appInterest = appLoans.reduce((n, d) => n + interestOf(d), 0);
+  if (appLoans.length) advice.push({
+    id: 'app-loans', tone: appLoans.length > 1 ? 'watch' : 'good', area: 'Debt',
+    title: `${rs(appLoans.reduce((n, d) => n + outstanding(d), 0))} owed to ${appLoans.map((d) => d.who).join(', ')}`,
+    detail: `${appInterest ? `These cost you ${rs(appInterest)} in interest and fees. ` : ''}Pay-later and app loans are easy to stack. Clear the costliest one first and avoid taking a new one until these are done.`,
+    action: { label: 'Open Borrow', kind: 'tab', tab: 'borrow' }, impact: appLoans.length > 1 ? 4 : 0,
+  });
+  const owe = totals(debts).owe;
+  if (owe && income && owe > income) advice.push({ id: 'owe-big', tone: 'act', area: 'Debt', title: `You owe ${rs(owe)}, more than a month's salary`, detail: 'Make a payback plan by date in Borrow, starting with whoever charges interest. Keep new spending to Safe to spend until it is down.', action: { label: 'Open Borrow', kind: 'tab', tab: 'borrow' }, impact: 6 });
 
   // ---- Savings rate ----
   const in30 = txns.filter((t) => t.status === 'confirmed' && t.kind === 'income' && t.date > addDays(today, -30)).reduce((sum, t) => sum + t.amount, 0);

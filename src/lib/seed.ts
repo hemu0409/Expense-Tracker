@@ -1,5 +1,6 @@
 import type { Account, Budget, MerchantRule, Rule, Shortcut, Txn } from './types';
-import { addDays, todayIST } from './dates';
+import { addDays, addMonths, todayIST } from './dates';
+import { debtTxns, schedule, type Debt } from './debts';
 import { occurrences, ruleToTxn, statement } from './ledger';
 import { rupees } from './money';
 
@@ -100,5 +101,19 @@ export function sampleData(cal = 'india') {
 
   const merchantRules: MerchantRule[] = [];
 
-  return { accounts, rules, txns, budgets, shortcuts, merchantRules };
+  // Borrowing and lending: a Slice EMI loan, cash from a friend, and money lent to another.
+  const sliceDate = addDays(today, -50);
+  const slice: Debt = {
+    id: 'slice', direction: 'borrowed', who: 'Slice', source: 'app', amount: rupees(12000), total: rupees(12900), date: sliceDate, accountId: 'hdfc',
+    plan: { type: 'emi', count: 6, emi: rupees(2150), first: addMonths(sliceDate, 1) }, remindDaysBefore: 3, payments: [], note: 'Laptop repair', createdAt: Date.now() - 3,
+  };
+  for (const r of schedule(slice)) if (r.date <= today) slice.payments.push({ id: `slice-${r.n}`, amount: r.amount, date: r.date, accountId: 'hdfc', createdAt: Date.now() - 2 });
+  const debts: Debt[] = [
+    slice,
+    { id: 'rahul', direction: 'borrowed', who: 'Rahul', source: 'person', amount: rupees(3000), total: rupees(3000), date: addDays(today, -9), accountId: 'cash', plan: { type: 'once', due: addDays(today, 6) }, remindDaysBefore: 2, payments: [], createdAt: Date.now() - 1 },
+    { id: 'priya', direction: 'lent', who: 'Priya', source: 'person', amount: rupees(2000), total: rupees(2000), date: addDays(today, -16), accountId: 'hdfc', plan: { type: 'once', due: addDays(today, 10) }, remindDaysBefore: 2, payments: [], note: 'Concert tickets', createdAt: Date.now() },
+  ];
+  for (const d of debts) txns.push(...debtTxns(d));
+
+  return { accounts, rules, txns, budgets, shortcuts, merchantRules, debts };
 }

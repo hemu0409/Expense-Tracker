@@ -105,7 +105,7 @@ export function QuickEntry({ open, onClose, preset, edit }: { open: boolean; onC
           <div>
             <div className="t-label mb-2">Category</div>
             <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
-              {CATEGORIES.filter((c) => (kind === 'income' ? ['salary', 'gift', 'investment', 'other', 'transfer'].includes(c.id) : !['salary', 'transfer'].includes(c.id))).map((c) => (
+              {CATEGORIES.filter((c) => (kind === 'income' ? ['salary', 'gift', 'investment', 'other', 'transfer'].includes(c.id) : !['salary', 'transfer', 'debt'].includes(c.id))).map((c) => (
                 <button type="button" key={c.id} onClick={() => { haptic(); setCategory(c.id); }} className="flex flex-col items-center gap-1 rounded-[14px] py-2 transition-[background-color,transform] duration-150 active:scale-95" style={{ background: category === c.id ? 'var(--fill-2)' : 'transparent' }}>
                   <CategoryBadge id={c.id} size={36} />
                   <span className="text-[11.5px] font-medium text-ink-2">{c.label}</span>
@@ -257,7 +257,7 @@ export function AIEntry({ open, onClose, initial }: { open: boolean; onClose: ()
 export function DraftFields({ d, onChange, unsure }: { d: Draft; onChange: (p: Partial<Draft>) => void; unsure: (f: string) => boolean }) {
   const accounts = useStore((s) => s.accounts).filter((a) => !a.archived);
   const ring = (f: string) => (unsure(f) ? { boxShadow: 'inset 0 0 0 1.5px var(--warning)' } : undefined);
-  const options = useMemo(() => CATEGORIES, []);
+  const options = useMemo(() => CATEGORIES.filter((c) => c.id !== 'debt'), []);
   return (
     <div className="grid grid-cols-2 gap-2">
       <label className="col-span-1">

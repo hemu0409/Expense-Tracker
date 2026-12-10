@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import type { Account, AccountKind, CardArt } from '../lib/types';
-import { balance, netWorth, statement, isLiability } from '../lib/ledger';
+import { balance, debtAdjust, netWorth, statement, isLiability } from '../lib/ledger';
 import { fmt, parseRupees } from '../lib/money';
 import { nice, todayIST } from '../lib/dates';
 import { artCss } from '../lib/themes';
@@ -27,6 +27,7 @@ export default function Accounts() {
   useEffect(() => { const f = (e: Event) => setRemind((e as CustomEvent<string>).detail); window.addEventListener('card-reminder', f); return () => window.removeEventListener('card-reminder', f); }, []);
   const [q, setQ] = useState('');
   const nw = useMemo(() => netWorth(s.accounts, s.txns), [s.accounts, s.txns]);
+  const adj = useMemo(() => debtAdjust(s.accounts.filter((a) => !a.archived && a.includeInNetWorth), s.txns), [s.accounts, s.txns]);
   const live = s.accounts.filter((a) => !a.archived);
   const today = todayIST();
   const label = (a: Account) => (a.kind === 'credit' ? 'Owed' : a.kind === 'loan' ? 'Remaining' : 'Balance');
@@ -52,6 +53,12 @@ export default function Accounts() {
           <div key={k as string} className="px-4 py-3"><div className="t-label">{k}</div><Money value={v as number} className="t-stat !text-[20px]" /></div>
         ))}
       </motion.div>
+      {(adj.borrowed > 0 || adj.lent > 0) && (
+        <button className="t-caption -mt-4 mb-6 flex items-center gap-1.5 px-1 text-left" onClick={() => s.setTab('borrow')}>
+          <Icon name="HandCoins" size={13} className="shrink-0" />
+          {[adj.borrowed ? `Leaves out ${fmt(adj.borrowed)} you borrowed` : '', adj.lent ? `keeps ${fmt(adj.lent)} you lent` : ''].filter(Boolean).join(' · ')}. See Borrow.
+        </button>
+      )}
 
       <motion.label {...stagger(2)} className="relative mb-6 block">
         <Icon name="Search" size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3" />

@@ -2,14 +2,20 @@ import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { Rule } from '../lib/types';
 import { CATEGORIES, categoryOf } from '../lib/types';
-import { addMonths, daysInMonth, iso, monthLabel, nice, parse, todayIST, weekday } from '../lib/dates';
+import { addDays, addMonths, daysInMonth, iso, monthLabel, nice, parse, todayIST, weekday } from '../lib/dates';
 import { fmt, parseRupees } from '../lib/money';
 import { nextPayday, occurrences, statement } from '../lib/ledger';
 import { useStore } from '../store';
 import { MoneyInput, CategoryBadge, Icon, Segmented, Sheet, Switch, SectionHead, spring, stagger, useIsDesktop, haptic } from '../components/ui';
 import { Ring } from '../components/charts';
+import { calendarDues } from '../lib/debts';
 
-interface Ev { date: string; name: string; amount: number; tone: 'in' | 'out' | 'card'; rule?: Rule; cardId?: string; done?: boolean }
+const DEBT = '#ff8a3d';
+const dot = (e: Ev, on = false) => (e.tone === 'in' ? '#30d158' : e.tone === 'card' ? 'var(--warning)' : e.tone === 'debt' ? DEBT : on ? 'var(--canvas)' : 'var(--g1)');
+/** Money in shows as +; lent money coming back counts as in. */
+const signed = (e: Ev) => (e.tone === 'in' || e.lent ? e.amount : -e.amount);
+
+interface Ev { date: string; name: string; amount: number; tone: 'in' | 'out' | 'card' | 'debt'; rule?: Rule; cardId?: string; debtId?: string; lent?: boolean; done?: boolean }
 
 export default function Bills() {
   const s = useStore();
@@ -30,8 +36,10 @@ export default function Bills() {
       for (const due of [st.due, addMonths(st.due, 1)]) if (due >= from && due <= to) out.push({ date: due, name: `${c.name} due`, amount: due === st.due ? st.billed : st.unbilled, tone: 'card', cardId: c.id, done: due === st.due && st.billed === 0 });
       for (const sd of [st.lastStatement, st.nextStatement]) if (sd >= from && sd <= to) out.push({ date: sd, name: `${c.name} statement`, amount: 0, tone: 'card', cardId: c.id, done: sd <= today });
     }
+    // Borrowed money to pay back, and lent money due to come back.
+    for (const d of calendarDues(s.debts, from, to)) out.push({ date: d.date, name: d.label, amount: d.amount, tone: 'debt', debtId: d.debt.id, lent: d.debt.direction === 'lent', done: d.done });
     return out.sort((a, b) => a.date.localeCompare(b.date));
-  }, [s.rules, s.accounts, s.txns, month, cal, today]);
+  }, [s.rules, s.accounts, s.txns, s.debts, month, cal, today]);
 
   const payday = nextPayday(s.rules, today, cal);
   const cards = s.accounts.filter((a) => a.kind === 'credit' && !a.archived);
@@ -39,7 +47,9 @@ export default function Bills() {
   const lead = (weekday(month) + 6) % 7;
   const days = daysInMonth(y, m0);
   const selEvents = events.filter((e) => e.date === sel);
-  const upcoming = events.filter((e) => e.date >= today && !e.done && e.amount > 0).slice(0, 8);
+  // Overdue borrow/lend dates stay in the list until they are paid.
+  const overdue = useMemo(() => calendarDues(s.debts, '0000-01-01', addDays(today, -1)).filter((d) => !d.done).map((d): Ev => ({ date: d.date, name: d.label, amount: d.amount, tone: 'debt', debtId: d.debt.id, lent: d.debt.direction === 'lent' })), [s.debts, today]);
+  const upcoming = [...overdue, ...events.filter((e) => e.date >= today && !e.done && e.amount > 0)].slice(0, 8);
 
   const calendar = (
     <motion.section {...stagger(1)} className="card p-4">
@@ -63,7 +73,7 @@ export default function Bills() {
               style={{ background: on ? 'var(--ink)' : isPay ? 'color-mix(in srgb, #30d158 16%, transparent)' : undefined, color: on ? 'var(--canvas)' : d === today ? 'var(--g1)' : undefined, fontWeight: d === today || on ? 700 : 500 }}>
               {i + 1}
               <span className="absolute bottom-1.5 flex gap-0.5">
-                {ev.slice(0, 3).map((e, k) => <span key={k} className="h-1 w-1 rounded-full" style={{ background: e.tone === 'in' ? '#30d158' : e.tone === 'card' ? 'var(--warning)' : on ? 'var(--canvas)' : 'var(--g1)', opacity: e.done ? 0.4 : 1 }} />)}
+                {ev.slice(0, 3).map((e, k) => <span key={k} className="h-1 w-1 rounded-full" style={{ background: dot(e, on), opacity: e.done ? 0.4 : 1 }} />)}
               </span>
             </button>
           );
@@ -72,9 +82,9 @@ export default function Bills() {
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={sel ?? 'none'} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} className="mt-3 min-h-[44px]">
           {sel && (selEvents.length ? selEvents.map((e, i) => (
-            <div key={i} className="flex items-center justify-between py-1.5 text-[14px]">
-              <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full" style={{ background: e.tone === 'in' ? '#30d158' : e.tone === 'card' ? 'var(--warning)' : 'var(--g1)' }} />{e.name}{e.done ? <span className="text-ink-3"> · done</span> : null}</span>
-              {e.amount > 0 && <span className="tnum font-semibold">{fmt(e.tone === 'in' ? e.amount : -e.amount, { sign: e.tone === 'in' })}</span>}
+            <div key={i} className={`flex items-center justify-between py-1.5 text-[14px] ${e.debtId ? 'cursor-pointer' : ''}`} onClick={e.debtId ? () => { haptic(); s.openDebt(e.debtId!); } : undefined}>
+              <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full" style={{ background: dot(e) }} />{e.name}{e.done ? <span className="text-ink-3"> · {e.debtId ? 'paid' : 'done'}</span> : null}</span>
+              {e.amount > 0 && <span className="tnum font-semibold">{fmt(signed(e), { sign: signed(e) > 0 })}</span>}
             </div>
           )) : <p className="t-caption py-2">{nice(sel)}: nothing scheduled.</p>)}
         </motion.div>
@@ -154,16 +164,21 @@ export default function Bills() {
 }
 
 function UpcomingList({ list }: { list: Ev[] }) {
+  const openDebt = useStore((s) => s.openDebt);
+  const today = todayIST();
   if (!list.length) return null;
   return (
     <motion.section {...stagger(2)}>
       <SectionHead title="Coming up" />
       <div className="card p-2">
         {list.map((e, i) => (
-          <div key={i} className="flex items-center gap-3 px-2 py-2">
+          <div key={i} className={`flex items-center gap-3 px-2 py-2 ${e.debtId ? 'row-hover cursor-pointer rounded-[14px]' : ''}`} onClick={e.debtId ? () => { haptic(); openDebt(e.debtId!); } : undefined}>
             <div className="w-12 shrink-0 text-center"><div className="text-[11px] font-semibold uppercase text-ink-3">{parse(e.date).toLocaleString('en-IN', { month: 'short', timeZone: 'UTC' })}</div><div className="text-[20px] font-bold leading-none">{+e.date.slice(8)}</div></div>
-            <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{e.name}</span>
-            <span className={`tnum font-semibold ${e.tone === 'in' ? 'text-success' : ''}`}>{fmt(e.tone === 'in' ? e.amount : -e.amount, { sign: e.tone === 'in' })}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-medium">{e.name}</span>
+              {e.debtId && <span className={`t-caption flex items-center gap-1 ${e.date < today ? '!text-error' : ''}`}><span style={{ color: DEBT }}><Icon name="HandCoins" size={12} /></span>{e.date < today ? 'Overdue · ' : ''}{e.lent ? 'Lent' : 'Borrowed'}</span>}
+            </span>
+            <span className={`tnum font-semibold ${signed(e) > 0 ? 'text-success' : ''}`}>{fmt(signed(e), { sign: signed(e) > 0 })}</span>
           </div>
         ))}
       </div>
@@ -242,7 +257,7 @@ function RuleEditor({ rule, onClose }: { rule: Rule | 'new' | null; onClose: () 
         <input className="field" placeholder="Name, e.g. Rent, Salary, SIP" value={r.name} onChange={(e) => set({ name: e.target.value })} />
         <div className="grid grid-cols-2 gap-2">
           <MoneyInput className="field" placeholder="Amount ₹" value={amt} onValue={setAmt} />
-          <select className="field" value={r.category} onChange={(e) => set({ category: e.target.value })}>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
+          <select className="field" value={r.category} onChange={(e) => set({ category: e.target.value })}>{CATEGORIES.filter((c) => c.id !== 'debt').map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
         </div>
         <label><span className="t-label">{r.kind === 'income' ? 'Lands in' : 'Paid from'}</span>
           <select className="field mt-1" value={r.accountId} onChange={(e) => set({ accountId: e.target.value })}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>

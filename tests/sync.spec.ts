@@ -119,3 +119,24 @@ test('start fresh erases the account on every device', async ({ browser }) => {
   await phone.page.evaluate(() => (window as any).__store.getState().clearAll());
   await expect.poll(async () => { const d = await state(desk.page); return d.accounts.length + d.txns.length; }, { timeout: 10_000 }).toBe(0);
 });
+
+test('borrow records and repayments sync between phone and desktop', async ({ browser }) => {
+  const phone = await device(browser, 'u3', true);
+  await expect(phone.page.getByText('Synced to your account').first()).toBeVisible({ timeout: 10_000 });
+  const desk = await device(browser, 'u3');
+  type D = { id: string; who: string; payments: { id: string; amount: number }[] };
+  const debts = (p: Page) => p.evaluate(() => (window as any).__store.getState().debts as D[]);
+  await expect.poll(async () => (await debts(desk.page)).map((d) => d.who).sort().join(), { timeout: 10_000 }).toBe('Priya,Rahul,Slice');
+
+  // Phone records a repayment to Rahul; desktop gets the payment and its ledger entry.
+  await phone.page.evaluate(() => (window as any).__store.getState().addDebtPayment('rahul', { id: 'pay-r1', amount: 100000, date: new Date().toISOString().slice(0, 10), accountId: 'hdfc', createdAt: Date.now() }));
+  await expect.poll(async () => (await debts(desk.page)).find((d) => d.id === 'rahul')?.payments.length, { timeout: 10_000 }).toBe(1);
+  await expect.poll(async () => desk.page.evaluate(() => (window as any).__store.getState().txns.some((t: { id: string }) => t.id === 'debtpay:pay-r1')), { timeout: 10_000 }).toBe(true);
+
+  // Desktop deletes the Priya record; phone loses it and its entry.
+  await desk.page.evaluate(() => (window as any).__store.getState().deleteDebt('priya'));
+  await expect.poll(async () => (await debts(phone.page)).some((d) => d.id === 'priya'), { timeout: 10_000 }).toBe(false);
+  await expect.poll(async () => phone.page.evaluate(() => (window as any).__store.getState().txns.some((t: { id: string }) => t.id === 'debt:priya')), { timeout: 10_000 }).toBe(false);
+  expect([...phone.errors, ...desk.errors]).toEqual([]);
+  await phone.ctx.close(); await desk.ctx.close();
+});

@@ -69,7 +69,7 @@ const DRAFT_SCHEMA = {
     kind: { type: 'STRING', enum: ['expense', 'income', 'transfer', 'refund'] },
     amountRupees: { type: 'NUMBER' },
     merchant: { type: 'STRING' },
-    category: { type: 'STRING', enum: CATEGORIES.map((c) => c.id) },
+    category: { type: 'STRING', enum: CATEGORIES.filter((c) => c.id !== 'debt').map((c) => c.id) },
     accountId: { type: 'STRING' },
     date: { type: 'STRING', description: 'YYYY-MM-DD' },
     uncertain: { type: 'ARRAY', items: { type: 'STRING' } },
@@ -122,7 +122,7 @@ export async function aiPlanQuestion(q: string, accounts: Account[], s: Settings
     type: 'OBJECT',
     properties: {
       type: { type: 'STRING', enum: ['spend', 'afford', 'unknown'] },
-      category: { type: 'STRING', enum: CATEGORIES.map((c) => c.id) },
+      category: { type: 'STRING', enum: CATEGORIES.filter((c) => c.id !== 'debt').map((c) => c.id) },
       accountKind: { type: 'STRING', enum: ['credit', 'bank', 'cash', 'any'] },
       accountId: { type: 'STRING' }, month: { type: 'STRING' }, from: { type: 'STRING' }, to: { type: 'STRING' },
       amountRupees: { type: 'NUMBER' }, label: { type: 'STRING' },

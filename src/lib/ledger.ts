@@ -9,6 +9,9 @@ import { addDays, addMonths, diffDays, lastWorkingDay, monthDay, parse, iso, wee
    - transfer A -> B: lowers A, raises B. Bank -> card lowers bank and card debt.
      Bank -> loan: principal lowers the loan, `interest` part is an expense.
    - refund: reverses the refunded part on the original account
+   - debtIn / debtOut: borrowed or lent money moving in or out of an account. It changes the
+     balance, but Safe to spend and net worth take it back out (see debtAdjust): borrowing
+     and lending never change what is yours. Only the interest part of a repayment is spending.
 --------------------------------------------------------------------------- */
 
 export const isLiability = (a: Account) => a.kind === 'credit' || a.kind === 'loan';
@@ -23,8 +26,8 @@ export function effect(t: Txn, a: Account): Paise {
     return v;
   }
   if (t.accountId !== a.id) return 0;
-  if (t.kind === 'expense') return -t.amount;
-  return t.amount; // income, refund
+  if (t.kind === 'expense' || t.kind === 'debtOut') return -t.amount;
+  return t.amount; // income, refund, debtIn
 }
 
 /** Balance as value held. Assets positive; for cards and loans this is minus the amount owed. */
@@ -40,6 +43,28 @@ export function balance(a: Account, txns: Txn[], opts: { upTo?: string; includeE
 }
 
 export const owed = (a: Account, txns: Txn[]) => Math.max(0, -balance(a, txns));
+
+/** How much of the money in `accounts` is borrowed (not yours), and how much you lent out of them
+    that is still to come back (yours, but not in the account). Per debt, principal only:
+    borrowed principal in minus principal paid back; lent principal out minus principal returned. */
+export function debtAdjust(accounts: Account[], txns: Txn[]): { borrowed: Paise; lent: Paise } {
+  const ids = new Map(accounts.map((a) => [a.id, a]));
+  const per = new Map<string, { dir: 'borrowed' | 'lent'; v: Paise }>();
+  for (const t of txns) {
+    // A record marked settled (forgiven or settled outside the app) no longer moves anything.
+    if (!t.debt || t.debt.closed || t.status !== 'confirmed') continue;
+    const a = ids.get(t.accountId);
+    if (!a || t.date < a.openingDate) continue;
+    const principal = t.amount - (t.interest ?? 0);
+    const x = per.get(t.debt.id) ?? { dir: t.debt.dir, v: 0 };
+    const into = t.kind === 'debtIn' ? 1 : -1;
+    x.v += (t.debt.dir === 'borrowed' ? into : -into) * principal;
+    per.set(t.debt.id, x);
+  }
+  let borrowed = 0, lent = 0;
+  for (const x of per.values()) if (x.v > 0) { if (x.dir === 'borrowed') borrowed += x.v; else lent += x.v; }
+  return { borrowed, lent };
+}
 
 /* ---------- Credit card statements ---------- */
 
@@ -167,6 +192,7 @@ export interface Commitment { date: string; name: string; amount: Paise; ruleId?
 
 export interface Allowance {
   spendable: Paise; // bank + cash + wallet included
+  borrowed: Paise; // borrowed money sitting in those accounts: not yours, so not spendable
   cardReserve: Paise;
   commitments: Paise;
   commitmentList: Commitment[];
@@ -187,7 +213,9 @@ export function allowance(accounts: Account[], txns: Txn[], rules: Rule[], setti
   const all = extra.length ? [...txns, ...extra] : txns;
   const cal = settings.holidayCalendar;
   const live = accounts.filter((a) => !a.archived && a.includeInAllowance);
-  const spendable = live.filter((a) => SPENDABLE.has(a.kind)).reduce((s, a) => s + balance(a, all), 0);
+  const spendAccts = live.filter((a) => SPENDABLE.has(a.kind));
+  const spendable = spendAccts.reduce((s, a) => s + balance(a, all), 0);
+  const borrowed = debtAdjust(spendAccts, all).borrowed;
   const cards = live.filter((a) => a.kind === 'credit');
   const cardReserve = cards.reduce((s, a) => {
     const st = statement(a, all, today);
@@ -221,7 +249,7 @@ export function allowance(accounts: Account[], txns: Txn[], rules: Rule[], setti
   commitmentList.sort((a, b) => a.date.localeCompare(b.date));
   const commitments = commitmentList.reduce((s, c) => s + c.amount, 0);
   const buffer = settings.bufferPaise;
-  const raw = spendable - cardReserve - commitments - buffer;
+  const raw = spendable - borrowed - cardReserve - commitments - buffer;
   const days = Math.max(1, diffDays(today, pay.date));
   const available = Math.max(0, raw);
   const perDay = Math.floor(available / days / 100) * 100;
@@ -229,7 +257,7 @@ export function allowance(accounts: Account[], txns: Txn[], rules: Rule[], setti
     .filter((t) => t.date === today && t.kind === 'expense' && t.status === 'confirmed' && t.category !== 'emi')
     .reduce((s, t) => s + t.amount, 0);
   return {
-    spendable, cardReserve, commitments, commitmentList, buffer, available, days, perDay,
+    spendable, borrowed, cardReserve, commitments, commitmentList, buffer, available, days, perDay,
     payday: pay.date, paydayAmount: pay.amount, shortfall: raw < 0 ? -raw : 0, spentToday,
     leftToday: perDay - spentToday,
   };
@@ -246,7 +274,7 @@ export function forecast(accounts: Account[], txns: Txn[], rules: Rule[], settin
   }
   for (const e of extra) if (e.date > today) events.push({ date: e.date, name: e.merchant, amount: -e.amount });
   const points: { date: string; value: Paise; events: typeof events }[] = [];
-  let v = a.spendable;
+  let v = a.spendable - a.borrowed; // your own cash: borrowed money is set aside to go back
   for (let d = today; d <= a.payday; d = addDays(d, 1)) {
     const ev = events.filter((e) => e.date === d);
     if (d > today) v -= a.perDay; // planned daily spending
@@ -258,15 +286,19 @@ export function forecast(accounts: Account[], txns: Txn[], rules: Rule[], settin
   return { points, low, allowance: a };
 }
 
+/** Net worth leaves borrowing and lending out: borrowed money in your accounts is not yours,
+    and money you lent is still yours while it is away. */
 export function netWorth(accounts: Account[], txns: Txn[]) {
   let assets = 0;
   let debts = 0;
-  for (const a of accounts) {
-    if (a.archived || !a.includeInNetWorth) continue;
+  const live = accounts.filter((a) => !a.archived && a.includeInNetWorth);
+  for (const a of live) {
     const b = balance(a, txns);
     if (b >= 0) assets += b;
     else debts += -b;
   }
+  const adj = debtAdjust(live, txns);
+  assets += adj.lent - adj.borrowed;
   return { assets, debts, net: assets - debts };
 }
 
@@ -279,7 +311,7 @@ export function spendingIn(txns: Txn[], from: string, to: string, filter: (t: Tx
     if (t.status !== 'confirmed' || t.date < from || t.date > to || !filter(t)) continue;
     if (t.kind === 'expense') s += t.amount;
     if (t.kind === 'refund') s -= t.amount;
-    if (t.kind === 'transfer' && t.interest) s += t.interest;
+    if ((t.kind === 'transfer' || (t.kind === 'debtOut' && t.debt?.dir === 'borrowed')) && t.interest) s += t.interest;
   }
   return s;
 }

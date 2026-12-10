@@ -32,7 +32,8 @@ export interface Account {
 
 export type CardArt = 'theme' | 'graphite' | 'pearl' | 'emerald' | 'sunset' | 'violet' | 'gold';
 
-export type TxnKind = 'expense' | 'income' | 'transfer' | 'refund';
+/** debtIn / debtOut: money moving because of borrowing or lending (see lib/debts.ts). Never income or spending. */
+export type TxnKind = 'expense' | 'income' | 'transfer' | 'refund' | 'debtIn' | 'debtOut';
 export type TxnStatus = 'confirmed' | 'expected';
 export type TxnSource = 'manual' | 'ai' | 'rule' | 'import' | 'sms' | 'receipt';
 
@@ -54,6 +55,8 @@ export interface Txn {
   /** For EMIs: portion of the amount that is interest (an expense). The rest reduces the loan. */
   interest?: Paise;
   refs?: string[]; // linked alert / statement references
+  /** Entries written by a borrow/lend record. Edited from the Borrow screen only. */
+  debt?: { id: string; role: 'principal' | 'payment'; dir: 'borrowed' | 'lent'; closed?: boolean };
   createdAt: number;
 }
 
@@ -171,6 +174,7 @@ export const CATEGORIES: { id: string; label: string; icon: string; hue: number 
   { id: 'gift', label: 'Gift', icon: 'Gift', hue: 0 },
   { id: 'salary', label: 'Salary', icon: 'Briefcase', hue: 150 },
   { id: 'transfer', label: 'Transfer', icon: 'ArrowLeftRight', hue: 220 },
+  { id: 'debt', label: 'Borrow & lend', icon: 'HandCoins', hue: 30 },
   { id: 'other', label: 'Other', icon: 'Coins', hue: 240 },
 ];
 

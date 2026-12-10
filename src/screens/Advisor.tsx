@@ -18,7 +18,7 @@ const TONE: Record<Tone, { color: string; icon: string; label: string }> = {
 export default function Advisor() {
   const s = useStore();
   const today = todayIST();
-  const h = useMemo(() => assess(s.accounts, s.txns, s.rules, s.settings, today), [s.accounts, s.txns, s.rules, s.settings, today]);
+  const h = useMemo(() => assess(s.accounts, s.txns, s.rules, s.settings, today, s.debts), [s.accounts, s.txns, s.rules, s.settings, today, s.debts]);
   const [pay, setPay] = useState<string | null>(null);
   const [remind, setRemind] = useState<string | null>(null);
   const cards = s.accounts.filter((a) => a.kind === 'credit' && !a.archived);

@@ -7,10 +7,11 @@ import { todayIST } from './lib/dates';
 import { sampleData } from './lib/seed';
 import { rupees } from './lib/money';
 import type { Trip, TripExpense, TripSettlement } from './lib/trips';
+import { debtTxns, type Debt, type DebtPayment } from './lib/debts';
 
-export type Tab = 'today' | 'accounts' | 'bills' | 'trips' | 'insights' | 'advisor' | 'settings';
+export type Tab = 'today' | 'accounts' | 'bills' | 'trips' | 'borrow' | 'insights' | 'advisor' | 'settings';
 
-interface Undo { label: string; txns: Txn[]; rules: Rule[]; drafts: Draft[]; accounts: Account[]; trips: Trip[] }
+interface Undo { label: string; txns: Txn[]; rules: Rule[]; drafts: Draft[]; accounts: Account[]; trips: Trip[]; debts: Debt[] }
 
 export interface State {
   user: { name: string; email?: string; photo?: string; mode: 'google' | 'demo' } | null;
@@ -22,14 +23,18 @@ export interface State {
   merchantRules: MerchantRule[];
   drafts: Draft[];
   trips: Trip[];
+  debts: Debt[];
   settings: Settings;
   tab: Tab;
+  /** A borrow/lend record to open when the Borrow tab shows next (not saved). */
+  focusDebt: string | null;
   undo: Undo | null;
   toast: { id: number; text: string; undo?: boolean } | null;
 
   signIn: (u: State['user']) => void;
   signOut: () => void;
   setTab: (t: Tab) => void;
+  openDebt: (id: string | null) => void;
   addTxn: (t: Txn | Txn[], label?: string) => void;
   updateTxn: (id: string, patch: Partial<Txn>) => void;
   deleteTxn: (id: string) => void;
@@ -54,6 +59,10 @@ export interface State {
   deleteSettlement: (tripId: string, id: string) => void;
   endTrip: (id: string) => void;
   reopenTrip: (id: string) => void;
+  saveDebt: (d: Debt, label?: string) => void;
+  deleteDebt: (id: string) => void;
+  addDebtPayment: (debtId: string, p: DebtPayment) => void;
+  deleteDebtPayment: (debtId: string, paymentId: string) => void;
   countAi: () => void;
   runCatchUp: () => number;
   loadSample: () => void;
@@ -80,16 +89,22 @@ const defaultSettings: Settings = {
   userName: '',
 };
 
-const snapshot = (s: State, label: string): Undo => ({ label, txns: s.txns, rules: s.rules, drafts: s.drafts, accounts: s.accounts, trips: s.trips });
+const snapshot = (s: State, label: string): Undo => ({ label, txns: s.txns, rules: s.rules, drafts: s.drafts, accounts: s.accounts, trips: s.trips, debts: s.debts });
+/** Store a debt and rewrite the ledger entries it stands for, so balances always match it. */
+const withDebt = (s: State, d: Debt) => ({
+  debts: s.debts.some((x) => x.id === d.id) ? s.debts.map((x) => (x.id === d.id ? d : x)) : [d, ...s.debts],
+  txns: [...s.txns.filter((t) => t.debt?.id !== d.id), ...debtTxns(d)],
+});
 const mapTrip = (s: State, id: string, f: (t: Trip) => Trip) => s.trips.map((t) => (t.id === id ? f(t) : t));
 
 export const useStore = create<State>()(
   persist(
     (set, get) => ({
       user: null,
-      accounts: [], txns: [], rules: [], budgets: [], shortcuts: [], merchantRules: [], drafts: [], trips: [],
+      accounts: [], txns: [], rules: [], budgets: [], shortcuts: [], merchantRules: [], drafts: [], trips: [], debts: [],
       settings: defaultSettings,
       tab: 'today',
+      focusDebt: null,
       undo: null,
       toast: null,
 
@@ -102,6 +117,7 @@ export const useStore = create<State>()(
       },
       signOut: () => set({ user: null, tab: 'today' }),
       setTab: (tab) => set({ tab }),
+      openDebt: (id) => set(id ? { tab: 'borrow', focusDebt: id } : { focusDebt: null }),
 
       addTxn: (t, label = 'Saved') => {
         const list = Array.isArray(t) ? t : [t];
@@ -146,6 +162,21 @@ export const useStore = create<State>()(
       deleteSettlement: (tripId, id) => { set((s) => ({ undo: snapshot(s, 'Payment removed'), trips: mapTrip(s, tripId, (t) => ({ ...t, settlements: t.settlements.filter((x) => x.id !== id) })) })); get().showToast('Payment removed', true); },
       endTrip: (id) => { set((s) => ({ undo: snapshot(s, 'Trip ended'), trips: mapTrip(s, id, (t) => ({ ...t, status: 'ended', endedAt: Date.now(), end: t.end && t.end < todayIST() ? t.end : todayIST() })) })); get().showToast('Trip ended', true); },
       reopenTrip: (id) => set((s) => ({ undo: snapshot(s, 'Trip reopened'), trips: s.trips.map((t) => (t.id === id ? { ...t, status: 'active', endedAt: undefined } : t.status === 'active' ? { ...t, status: 'ended', endedAt: Date.now() } : t)) })),
+      saveDebt: (d, label = 'Saved') => { set((s) => ({ undo: snapshot(s, label), ...withDebt(s, d) })); get().showToast(label, true); },
+      deleteDebt: (id) => {
+        set((s) => ({ undo: snapshot(s, 'Deleted'), debts: s.debts.filter((d) => d.id !== id), txns: s.txns.filter((t) => t.debt?.id !== id) }));
+        get().showToast('Deleted', true);
+      },
+      addDebtPayment: (debtId, p) => {
+        const d = get().debts.find((x) => x.id === debtId);
+        if (!d) return;
+        get().saveDebt({ ...d, payments: [...d.payments, p] }, d.direction === 'borrowed' ? 'Repayment recorded' : 'Money back recorded');
+      },
+      deleteDebtPayment: (debtId, paymentId) => {
+        const d = get().debts.find((x) => x.id === debtId);
+        if (!d) return;
+        get().saveDebt({ ...d, payments: d.payments.filter((p) => p.id !== paymentId) }, 'Payment removed');
+      },
       countAi: () => set((s) => {
         const today = todayIST();
         const n = s.settings.aiUsedToday.date === today ? s.settings.aiUsedToday.count + 1 : 1;
@@ -161,18 +192,18 @@ export const useStore = create<State>()(
         const d = sampleData(get().settings.holidayCalendar);
         set({ ...d, drafts: [] });
       },
-      clearAll: () => set({ accounts: [], txns: [], rules: [], budgets: [], shortcuts: [], merchantRules: [], drafts: [], trips: [], undo: null, tab: 'today', settings: { ...get().settings, setupDone: false } }),
+      clearAll: () => set({ accounts: [], txns: [], rules: [], budgets: [], shortcuts: [], merchantRules: [], drafts: [], trips: [], debts: [], undo: null, tab: 'today', settings: { ...get().settings, setupDone: false } }),
 
       showToast: (text, undo = false) => set({ toast: { id: Date.now(), text, undo } }),
       doUndo: () => {
         const u = get().undo;
         if (!u) return;
-        set({ txns: u.txns, rules: u.rules, drafts: u.drafts, accounts: u.accounts, trips: u.trips, undo: null, toast: { id: Date.now(), text: `Undid: ${u.label.toLowerCase()}` } });
+        set({ txns: u.txns, rules: u.rules, drafts: u.drafts, accounts: u.accounts, trips: u.trips, debts: u.debts, undo: null, toast: { id: Date.now(), text: `Undid: ${u.label.toLowerCase()}` } });
       },
     }),
     {
       name: 'expense-tracker-v2',
-      partialize: (s) => ({ user: s.user, accounts: s.accounts, txns: s.txns, rules: s.rules, budgets: s.budgets, shortcuts: s.shortcuts, merchantRules: s.merchantRules, trips: s.trips, settings: s.settings }),
+      partialize: (s) => ({ user: s.user, accounts: s.accounts, txns: s.txns, rules: s.rules, budgets: s.budgets, shortcuts: s.shortcuts, merchantRules: s.merchantRules, trips: s.trips, debts: s.debts, settings: s.settings }),
       merge: (persisted, current) => {
         let p = persisted as Partial<State>;
         // Anything left from the old sample-data mode is fake: drop it so the real account starts clean.
@@ -182,7 +213,7 @@ export const useStore = create<State>()(
         if (settings.gradient.id === 'cobalt') settings.gradient = GRADIENTS[0]; // old default → new silk default
         // While a trip is on, the app opens straight into it.
         const tab: Tab = p.trips?.some((t) => t.status === 'active') ? 'trips' : 'today';
-        return { ...current, ...p, drafts: [], trips: p.trips ?? [], settings, tab };
+        return { ...current, ...p, drafts: [], trips: p.trips ?? [], debts: p.debts ?? [], settings, tab };
       },
     },
   ),

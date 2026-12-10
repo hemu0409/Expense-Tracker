@@ -24,6 +24,7 @@ The original vanilla-JavaScript tracker (kept in [`legacy/`](legacy)) has been r
 - **Wallet of real cards.** Bank accounts, credit cards, cash and UPI apps as cards you can flick through, with live balances and card limits.
 - **AI entry.** Type an expense the way you'd text it, paste a bank SMS, or snap a receipt. Gemini fills in the amount, account and category for you to check.
 - **Group trips.** Start a trip like "Goa with the gang", add friends, keep a shared trip fund, split costs equally, by shares or exactly, and settle up in the fewest payments with UPI links.
+- **Borrow and lend.** Money from a friend or an app like Slice, with EMIs, interest and due dates on your calendar. Borrowed money never counts as yours in Safe to spend or net worth.
 - **Sync across devices.** Sign in with Google on your phone and your laptop and both show the same data. Edits merge item by item and work offline.
 - **Bills and repeating entries.** Salary, rent, EMIs, SIPs and subscriptions add themselves on the right day, including Indian holidays and last-working-day salaries.
 - **Advisor.** A credit-habit score, cash cushion in months, and plain-language suggestions drawn from your own entries.
@@ -102,6 +103,12 @@ Sign in with the same Google account everywhere and your data follows you.
 - Balances, fewest-payments settle-up, Pay-by-UPI links, a summary by category and day, and a shareable PDF.
 - While a trip is on, the app opens on it. Trip money never mixes with your personal accounts.
 
+**Borrow**
+- Money you borrowed (a friend, family, Slice, Simpl, LazyPay…) or lent, with a due date, monthly EMIs, or no date.
+- Interest and fees worked out from what you pay back; only that part counts as spending.
+- Dues and overdue ones show on Today, in the Bills calendar and in the Advisor; send a friendly reminder for money you lent.
+- Borrowed money that lands in your bank is set aside: Safe to spend and net worth leave it out, and paying it back doesn't lower Safe to spend. Money you lent stays in net worth until it comes back.
+
 **Advisor and Insights**
 - Credit-habit score, on-time bills, card use, cash cushion and EMI load.
 - Salary-cycle and monthly views, budgets, a category donut, and "ask about your money" in plain words.
@@ -145,10 +152,11 @@ src/
   main.tsx             Entry point, 404 routing, starts sync
   store.ts             All app state and actions (Zustand)
   components/          UI kit, entry sheets, wallet deck, charts, launch animation
-  screens/             Today, Accounts, Bills, Trips, Advisor, Insights, Settings, Login, 404
+  screens/             Today, Accounts, Bills, Trips, Borrow, Advisor, Insights, Settings, Login, 404
   lib/
     ledger.ts          Repeating entries, payday and safe-to-spend maths
     trips.ts           Trip splits, trip fund, balances, settle-up
+    debts.ts           Borrow and lend: schedules, dues, ledger entries
     advisor.ts         Credit-habit score and suggestions
     sync.ts            Three-way merge sync with Firestore
     ai.ts              Gemini through Firebase AI Logic

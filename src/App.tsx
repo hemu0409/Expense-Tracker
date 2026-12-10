@@ -8,10 +8,13 @@ import { Icon, Toast, useCalmMotion, useIsDesktop, haptic, spring } from './comp
 import Login from './screens/Login';
 import Today from './screens/Today';
 import { Silk } from './components/Silk';
+import { debtReminders } from './lib/debts';
+import { todayIST } from './lib/dates';
 
 const Accounts = lazy(() => import('./screens/Accounts'));
 const Bills = lazy(() => import('./screens/Bills'));
 const Trips = lazy(() => import('./screens/Trips'));
+const Borrow = lazy(() => import('./screens/Borrow'));
 const Insights = lazy(() => import('./screens/Insights'));
 const Settings = lazy(() => import('./screens/Settings'));
 const Advisor = lazy(() => import('./screens/Advisor'));
@@ -21,11 +24,12 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'accounts', label: 'Accounts', icon: 'Wallet' },
   { id: 'bills', label: 'Bills', icon: 'CalendarDays' },
   { id: 'trips', label: 'Trips', icon: 'TicketsPlane' },
+  { id: 'borrow', label: 'Borrow', icon: 'HandCoins' },
   { id: 'advisor', label: 'Advisor', icon: 'ShieldCheck' },
   { id: 'insights', label: 'Insights', icon: 'ChartPie' },
 ];
-// Phones get five tabs; Trips is the round button beside your profile on Today.
-const PHONE_TABS = TABS.filter((t) => t.id !== 'trips');
+// Phones get five tabs; Trips and Borrow are round buttons beside your profile on Today.
+const PHONE_TABS = TABS.filter((t) => t.id !== 'trips' && t.id !== 'borrow');
 
 export default function App() {
   const user = useStore((s) => s.user);
@@ -69,6 +73,8 @@ function Shell() {
   const tab = useStore((s) => s.tab);
   const setTab = useStore((s) => s.setTab);
   const tripOn = useStore((s) => s.trips.some((t) => t.status === 'active'));
+  const debts = useStore((s) => s.debts);
+  const dueSoon = debtReminders(debts, todayIST()).length;
   const user = useStore((s) => s.user);
   const desktop = useIsDesktop();
   const calm = useCalmMotion();
@@ -91,7 +97,7 @@ function Shell() {
     setTab(t);
     window.scrollTo({ top: 0 });
   };
-  const Screen = { today: Today, accounts: Accounts, bills: Bills, trips: Trips, insights: Insights, advisor: Advisor, settings: Settings }[tab];
+  const Screen = { today: Today, accounts: Accounts, bills: Bills, trips: Trips, borrow: Borrow, insights: Insights, advisor: Advisor, settings: Settings }[tab];
 
   return (
     <div className="relative min-h-[100dvh]">
@@ -109,6 +115,7 @@ function Shell() {
                 <Icon name={t.icon} size={18} className={`relative ${tab === t.id ? 'text-ink' : 'text-ink-2'}`} />
                 <span className={`relative ${tab === t.id ? 'text-ink' : 'text-ink-2'}`}>{t.label}</span>
                 {t.id === 'trips' && tripOn && <span className="relative ml-auto rounded-full bg-[var(--g1)] px-2 py-0.5 text-[10.5px] font-bold text-black">On</span>}
+                {t.id === 'borrow' && dueSoon > 0 && <span className="relative ml-auto rounded-full bg-[var(--warning)] px-2 py-0.5 text-[10.5px] font-bold text-black" aria-hidden title={`${dueSoon} due soon`}>{dueSoon}</span>}
               </button>
             ))}
           </nav>

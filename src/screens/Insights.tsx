@@ -290,7 +290,7 @@ function BudgetEditor({ open, onClose }: { open: boolean; onClose: () => void })
           </div>
         ))}
         <div className="mt-2 flex gap-2">
-          <select className="field flex-1" value={cat} onChange={(e) => setCat(e.target.value)}>{CATEGORIES.filter((c) => !s.budgets.some((b) => b.category === c.id) && !['salary', 'transfer'].includes(c.id)).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
+          <select className="field flex-1" value={cat} onChange={(e) => setCat(e.target.value)}>{CATEGORIES.filter((c) => !s.budgets.some((b) => b.category === c.id) && !['salary', 'transfer', 'debt'].includes(c.id)).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
           <MoneyInput className="field !w-28" placeholder="₹ / cycle" value={amt} onValue={setAmt} />
           <button className="btn btn-primary" disabled={!parseRupees(amt)} onClick={() => { s.setBudget({ id: crypto.randomUUID(), category: cat, limit: parseRupees(amt)! }); setAmt(''); }}>Add</button>
         </div>
