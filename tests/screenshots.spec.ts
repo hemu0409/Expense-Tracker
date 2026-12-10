@@ -1,6 +1,6 @@
 import { test, type Page } from '@playwright/test';
 
-/* README screenshots for iPhone, Android and desktop, taken from the sample data.
+/* README screenshots for iPhone and desktop, taken from the sample data.
    Run with:  SHOTS=1 npx playwright test tests/screenshots.spec.ts --project=desktop
    Images land in docs/screenshots/. */
 
@@ -10,8 +10,6 @@ test.setTimeout(240_000);
 const DIR = 'docs/screenshots';
 const IPHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
   userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' };
-const ANDROID = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
-  userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' };
 const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 };
 
 const settle = (p: Page, ms = 900) => p.waitForTimeout(ms);
@@ -72,7 +70,7 @@ test('iPhone', async ({ browser }) => {
   await p.screenshot({ path: `${DIR}/iphone-sign-in.png` });
   await withSample(p);
   await p.screenshot({ path: `${DIR}/iphone-today.png` });
-  for (const [tab, file] of [['Accounts', 'accounts'], ['Trips', 'trips'], ['Advisor', 'advisor'], ['Insights', 'insights']] as const) {
+  for (const [tab, file] of [['Accounts', 'accounts']] as const) {
     await goPhone(p, tab);
     await p.screenshot({ path: `${DIR}/iphone-${file}.png` });
   }
@@ -80,22 +78,6 @@ test('iPhone', async ({ browser }) => {
   await p.getByRole('button', { name: 'AI entry' }).first().click();
   await settle(p);
   await p.screenshot({ path: `${DIR}/iphone-ai-entry.png` });
-  await ctx.close();
-});
-
-test('Android', async ({ browser }) => {
-  const ctx = await browser.newContext(ANDROID);
-  const p = await ctx.newPage();
-  await withSample(p);
-  await p.screenshot({ path: `${DIR}/android-today.png` });
-  for (const [tab, file] of [['Bills', 'bills'], ['Trips', 'trips'], ['Settings', 'settings']] as const) {
-    await goPhone(p, tab);
-    await p.screenshot({ path: `${DIR}/android-${file}.png` });
-  }
-  await goPhone(p, 'Trips');
-  await p.getByRole('tab', { name: 'Balances' }).click();
-  await settle(p);
-  await p.screenshot({ path: `${DIR}/android-trip-balances.png` });
   await ctx.close();
 });
 
@@ -108,7 +90,7 @@ test('Desktop', async ({ browser }) => {
   await p.screenshot({ path: `${DIR}/desktop-sign-in.png` });
   await withSample(p);
   await p.screenshot({ path: `${DIR}/desktop-today.png` });
-  for (const [tab, file] of [['Accounts', 'accounts'], ['Bills', 'bills'], ['Trips', 'trips'], ['Advisor', 'advisor'], ['Insights', 'insights']] as const) {
+  for (const [tab, file] of [['Accounts', 'accounts'], ['Bills', 'bills'], ['Advisor', 'advisor'], ['Insights', 'insights']] as const) {
     await p.getByRole('button', { name: new RegExp(`^${tab}`) }).first().click();
     await settle(p);
     await p.screenshot({ path: `${DIR}/desktop-${file}.png` });

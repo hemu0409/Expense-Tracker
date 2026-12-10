@@ -42,21 +42,6 @@ The original vanilla-JavaScript tracker (kept in [`legacy/`](legacy)) has been r
   <img src="docs/screenshots/iphone-accounts.webp" alt="Accounts wallet on iPhone" width="24%"/>
   <img src="docs/screenshots/iphone-ai-entry.webp" alt="AI entry on iPhone" width="24%"/>
 </p>
-<p align="center">
-  <img src="docs/screenshots/iphone-trips.webp" alt="Group trip with a shared fund on iPhone" width="24%"/>
-  <img src="docs/screenshots/iphone-advisor.webp" alt="Advisor on iPhone" width="24%"/>
-  <img src="docs/screenshots/iphone-insights.webp" alt="Insights on iPhone" width="24%"/>
-</p>
-
-### Android
-
-<p align="center">
-  <img src="docs/screenshots/android-today.webp" alt="Today on Android" width="19%"/>
-  <img src="docs/screenshots/android-bills.webp" alt="Bills calendar on Android" width="19%"/>
-  <img src="docs/screenshots/android-trips.webp" alt="Trip fund on Android" width="19%"/>
-  <img src="docs/screenshots/android-trip-balances.webp" alt="Trip settle-up on Android" width="19%"/>
-  <img src="docs/screenshots/android-settings.webp" alt="Settings and card colours on Android" width="19%"/>
-</p>
 
 ### Desktop
 
@@ -65,11 +50,10 @@ The original vanilla-JavaScript tracker (kept in [`legacy/`](legacy)) has been r
   <img src="docs/screenshots/desktop-accounts.webp" alt="Accounts on desktop" width="49%"/>
 </p>
 <p align="center">
-  <img src="docs/screenshots/desktop-trips.webp" alt="Group trip on desktop" width="49%"/>
+  <img src="docs/screenshots/desktop-bills.webp" alt="Bills on desktop" width="49%"/>
   <img src="docs/screenshots/desktop-insights.webp" alt="Insights on desktop" width="49%"/>
 </p>
 <p align="center">
-  <img src="docs/screenshots/desktop-bills.webp" alt="Bills on desktop" width="49%"/>
   <img src="docs/screenshots/desktop-advisor.webp" alt="Advisor on desktop" width="49%"/>
 </p>
 
